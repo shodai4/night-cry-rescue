@@ -1,0 +1,37 @@
+{
+  "identifier" : "A1B2C3D4",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "600",
+      "familyShareable" : false,
+      "internalID" : "6E1A0C51",
+      "localizations" : [
+        {
+          "description" : "全サウンドと、並びの編集がひらきます。",
+          "displayName" : "よるレスキュー Pro",
+          "locale" : "ja_JP"
+        }
+      ],
+      "productID" : "com.shodai4.nightcryrescue.pro",
+      "referenceName" : "Pro",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_askToBuyEnabled" : false,
+    "_billingIssuesEnabled" : false,
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}
