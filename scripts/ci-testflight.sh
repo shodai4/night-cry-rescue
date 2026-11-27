@@ -28,9 +28,25 @@ xcodegen generate
 xcodebuild -list -project "$APP_NAME.xcodeproj"
 
 echo "== 同梱物の申告（バックグラウンド再生・ダーク・暗号化）"
-grep -A1 '<key>UIBackgroundModes</key>' Resources/Info.plist | grep -q 'audio'
-grep -A1 '<key>UIUserInterfaceStyle</key>' Resources/Info.plist | grep -q 'Dark'
-grep -A1 '<key>ITSAppUsesNonExemptEncryption</key>' Resources/Info.plist | grep -q '<false/>'
+python3 - <<'PY'
+import plistlib
+import sys
+
+with open("Resources/Info.plist", "rb") as f:
+    info = plistlib.load(f)
+
+problems = []
+if "audio" not in (info.get("UIBackgroundModes") or []):
+    problems.append("UIBackgroundModes に audio がありません")
+if info.get("UIUserInterfaceStyle") != "Dark":
+    problems.append("UIUserInterfaceStyle が Dark ではありません")
+if info.get("ITSAppUsesNonExemptEncryption") is not False:
+    problems.append("ITSAppUsesNonExemptEncryption が false ではありません")
+if problems:
+    print("Info.plist の問題: " + " / ".join(problems))
+    sys.exit(1)
+print("Info.plist OK（バックグラウンド音声・ダーク固定・暗号化なし）")
+PY
 test -s Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
 for name in white_noise rain dryer heartbeat plastic_bag; do
   test -s "Resources/Sounds/${name}.wav" || { echo "音源がありません: ${name}.wav"; exit 1; }
@@ -45,77 +61,162 @@ KEY_PATH="$RUNNER_TEMP/AuthKey_${KEY_ID}.p8"
 printf '%s\n' "$PRIVATE_KEY" > "$KEY_PATH"
 chmod 600 "$KEY_PATH"
 
-# このチームには端末が登録されていないため、開発用プロファイルは発行されない。
-# アーカイブは署名なしで作り、書き出し（export）で配布用に署名する。
-echo "== Archive (build $BUILD_NUMBER, unsigned)"
+AUTH_ARGS=(-allowProvisioningUpdates
+           -authenticationKeyPath "$KEY_PATH"
+           -authenticationKeyID "$KEY_ID"
+           -authenticationKeyIssuerID "$ISSUER_ID")
+
 ARCHIVE="$RUNNER_TEMP/${APP_NAME}.xcarchive"
-rm -rf "$ARCHIVE"
-xcodebuild archive \
-  -project "$APP_NAME.xcodeproj" \
-  -scheme "$SCHEME" \
-  -configuration Release \
-  -destination 'generic/platform=iOS' \
-  -archivePath "$ARCHIVE" \
-  -allowProvisioningUpdates \
-  -authenticationKeyPath "$KEY_PATH" \
-  -authenticationKeyID "$KEY_ID" \
-  -authenticationKeyIssuerID "$ISSUER_ID" \
-  DEVELOPMENT_TEAM="$TEAM_ID" \
-  CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
-
-echo "== 埋め込みフレームワークに仮署名（あれば）"
-APP_PATH="$ARCHIVE/Products/Applications/${APP_NAME}.app"
-if [ -d "$APP_PATH/Frameworks" ]; then
-  for item in "$APP_PATH"/Frameworks/*; do
-    [ -e "$item" ] || continue
-    /usr/bin/codesign --force --sign - --timestamp=none "$item" >/dev/null 2>&1 || true
-    if /usr/bin/codesign --verify --strict "$item" >/dev/null 2>&1; then
-      echo "ad-hoc signed: $(basename "$item")"
-    else
-      echo "WARNING: 仮署名に失敗: $(basename "$item")"
-    fi
-  done
-else
-  echo "（埋め込みフレームワークなし）"
-fi
-
-echo "== ExportOptions"
-EXPORT_OPTIONS="$RUNNER_TEMP/ExportOptions.plist"
-rm -f "$EXPORT_OPTIONS"
-plutil -create xml1 "$EXPORT_OPTIONS"
-plutil -insert method -string app-store-connect "$EXPORT_OPTIONS"
-plutil -insert teamID -string "$TEAM_ID" "$EXPORT_OPTIONS"
-plutil -insert signingStyle -string automatic "$EXPORT_OPTIONS"
-plutil -insert destination -string export "$EXPORT_OPTIONS"
-plutil -insert manageAppVersionAndBuildNumber -bool false "$EXPORT_OPTIONS"
-plutil -insert uploadSymbols -bool true "$EXPORT_OPTIONS"
-plutil -insert stripSwiftSymbols -bool true "$EXPORT_OPTIONS"
-plutil -lint "$EXPORT_OPTIONS"
-
-echo "== Export IPA (cloud signing)"
 EXPORT_DIR="$RUNNER_TEMP/export"
-rm -rf "$EXPORT_DIR"
-mkdir -p "$EXPORT_DIR"
-xcodebuild -exportArchive \
-  -archivePath "$ARCHIVE" \
-  -exportOptionsPlist "$EXPORT_OPTIONS" \
-  -exportPath "$EXPORT_DIR" \
-  -allowProvisioningUpdates \
-  -authenticationKeyPath "$KEY_PATH" \
-  -authenticationKeyID "$KEY_ID" \
-  -authenticationKeyIssuerID "$ISSUER_ID"
+EXPORT_OPTIONS="$RUNNER_TEMP/ExportOptions.plist"
+
+write_export_options() { # $1 = destination, $2 = method
+  rm -f "$EXPORT_OPTIONS"
+  plutil -create xml1 "$EXPORT_OPTIONS"
+  plutil -insert method -string "$2" "$EXPORT_OPTIONS"
+  plutil -insert teamID -string "$TEAM_ID" "$EXPORT_OPTIONS"
+  plutil -insert signingStyle -string automatic "$EXPORT_OPTIONS"
+  plutil -insert destination -string "$1" "$EXPORT_OPTIONS"
+  plutil -insert manageAppVersionAndBuildNumber -bool false "$EXPORT_OPTIONS"
+  plutil -insert uploadSymbols -bool true "$EXPORT_OPTIONS"
+  plutil -insert stripSwiftSymbols -bool true "$EXPORT_OPTIONS"
+  plutil -lint "$EXPORT_OPTIONS"
+}
+
+# 端末が登録されていないチームのため、まず署名なしでアーカイブし、
+# 書き出し（export）時にクラウド署名で配布用に署名する。
+# それでも通らない場合は署名ありのアーカイブで再試行する。
+archive_unsigned() {
+  echo "== Archive (build $BUILD_NUMBER, unsigned)"
+  rm -rf "$ARCHIVE"
+  xcodebuild archive \
+    -project "$APP_NAME.xcodeproj" \
+    -scheme "$SCHEME" \
+    -configuration Release \
+    -destination 'generic/platform=iOS' \
+    -archivePath "$ARCHIVE" \
+    "${AUTH_ARGS[@]}" \
+    DEVELOPMENT_TEAM="$TEAM_ID" \
+    CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+}
+
+archive_signed() {
+  echo "== Archive (build $BUILD_NUMBER, cloud signing)"
+  rm -rf "$ARCHIVE"
+  xcodebuild archive \
+    -project "$APP_NAME.xcodeproj" \
+    -scheme "$SCHEME" \
+    -configuration Release \
+    -destination 'generic/platform=iOS' \
+    -archivePath "$ARCHIVE" \
+    "${AUTH_ARGS[@]}" \
+    DEVELOPMENT_TEAM="$TEAM_ID" \
+    CURRENT_PROJECT_VERSION="$BUILD_NUMBER"
+}
+
+export_ipa() {
+  local method
+  for method in app-store-connect app-store; do
+    echo "== Export IPA (method=$method)"
+    write_export_options export "$method"
+    rm -rf "$EXPORT_DIR"
+    mkdir -p "$EXPORT_DIR"
+    if xcodebuild -exportArchive \
+        -archivePath "$ARCHIVE" \
+        -exportOptionsPlist "$EXPORT_OPTIONS" \
+        -exportPath "$EXPORT_DIR" \
+        "${AUTH_ARGS[@]}"; then
+      return 0
+    fi
+    echo "method=$method での書き出しに失敗。次の方法を試す"
+  done
+  return 1
+}
+
+sign_embedded_frameworks() {
+  local APP_PATH="$ARCHIVE/Products/Applications/${APP_NAME}.app"
+  echo "== 埋め込みフレームワークに仮署名（あれば）"
+  if [ -d "$APP_PATH/Frameworks" ]; then
+    local item
+    for item in "$APP_PATH"/Frameworks/*; do
+      [ -e "$item" ] || continue
+      /usr/bin/codesign --force --sign - --timestamp=none "$item" >/dev/null 2>&1 || true
+      if /usr/bin/codesign --verify --strict "$item" >/dev/null 2>&1; then
+        echo "ad-hoc signed: $(basename "$item")"
+      else
+        echo "WARNING: 仮署名に失敗: $(basename "$item")"
+      fi
+    done
+  else
+    echo "（埋め込みフレームワークなし）"
+  fi
+}
+
+pipelines() {
+  if archive_unsigned; then
+    sign_embedded_frameworks
+    if export_ipa; then
+      return 0
+    fi
+    echo "署名なしアーカイブからの書き出しに失敗した。署名ありで作り直す"
+  fi
+  archive_signed
+  export_ipa
+}
+
+if ! pipelines; then
+  echo "IPA を書き出せませんでした"
+  exit 1
+fi
 
 IPA=$(ls -1 "$EXPORT_DIR"/*.ipa | head -n 1)
 test -n "$IPA"
 echo "IPA: $IPA"
-unzip -p "$IPA" "Payload/*.app/Info.plist" > "$RUNNER_TEMP/ipa-info.plist" || true
-plutil -extract CFBundleIdentifier raw -o - "$RUNNER_TEMP/ipa-info.plist" || true
-plutil -extract CFBundleShortVersionString raw -o - "$RUNNER_TEMP/ipa-info.plist" || true
-plutil -extract CFBundleVersion raw -o - "$RUNNER_TEMP/ipa-info.plist" || true
+unzip -p "$IPA" "Payload/*.app/Info.plist" > "$RUNNER_TEMP/ipa-info.plist"
+echo "== IPA の申告"
+plutil -extract CFBundleIdentifier raw -o - "$RUNNER_TEMP/ipa-info.plist"
+plutil -extract CFBundleShortVersionString raw -o - "$RUNNER_TEMP/ipa-info.plist"
+IPA_BUILD=$(plutil -extract CFBundleVersion raw -o - "$RUNNER_TEMP/ipa-info.plist")
+echo "build: $IPA_BUILD"
+if [ "$IPA_BUILD" != "$BUILD_NUMBER" ]; then
+  echo "想定と違うビルド番号: $IPA_BUILD（期待 $BUILD_NUMBER）"
+  exit 1
+fi
 
 echo "== Upload to TestFlight"
-xcrun altool --upload-app -f "$IPA" -t ios \
-  --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID" --output-format json
+UPLOAD_OK=0
+if xcrun --find altool >/dev/null 2>&1; then
+  echo "altool で送信"
+  if xcrun altool --upload-app -f "$IPA" -t ios \
+      --apiKey "$KEY_ID" --apiIssuer "$ISSUER_ID" --output-format json; then
+    UPLOAD_OK=1
+  fi
+else
+  echo "altool が見つからない"
+fi
+
+if [ "$UPLOAD_OK" -eq 0 ]; then
+  echo "== xcodebuild（destination=upload）で送信"
+  UPLOAD_OPTIONS="$RUNNER_TEMP/ExportOptions-upload.plist"
+  rm -f "$UPLOAD_OPTIONS"
+  plutil -create xml1 "$UPLOAD_OPTIONS"
+  plutil -insert method -string app-store-connect "$UPLOAD_OPTIONS"
+  plutil -insert teamID -string "$TEAM_ID" "$UPLOAD_OPTIONS"
+  plutil -insert signingStyle -string automatic "$UPLOAD_OPTIONS"
+  plutil -insert destination -string upload "$UPLOAD_OPTIONS"
+  plutil -insert manageAppVersionAndBuildNumber -bool false "$UPLOAD_OPTIONS"
+  plutil -insert uploadSymbols -bool true "$UPLOAD_OPTIONS"
+  plutil -insert stripSwiftSymbols -bool true "$UPLOAD_OPTIONS"
+  plutil -lint "$UPLOAD_OPTIONS"
+  UPLOAD_DIR="$RUNNER_TEMP/upload"
+  rm -rf "$UPLOAD_DIR"
+  mkdir -p "$UPLOAD_DIR"
+  xcodebuild -exportArchive \
+    -archivePath "$ARCHIVE" \
+    -exportOptionsPlist "$UPLOAD_OPTIONS" \
+    -exportPath "$UPLOAD_DIR" \
+    "${AUTH_ARGS[@]}"
+fi
 
 echo "== Done: build $BUILD_NUMBER uploaded"
