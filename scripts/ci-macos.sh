@@ -12,16 +12,28 @@ xcodegen generate
 xcodebuild -list -project NightCryRescue.xcodeproj
 
 echo "== 3. シミュレータ・ユニットテスト"
-DEVICE=$(xcrun simctl list devices available | awk -F'(' '/iPhone/ {gsub(/[[:space:]]+$/, "", $1); print $1; exit}')
-if [ -z "$DEVICE" ]; then
+# 端末は名前ではなく UDID で指定する（名前だけだと先頭の空白や OS 違いで取り違える）。
+DEVICE_JSON=$(xcrun simctl list devices available --json)
+DEVICE_ID=$(printf '%s' "$DEVICE_JSON" | python3 -c '
+import json, sys
+runtime_devices = json.load(sys.stdin).get("devices", {})
+for runtime in sorted(runtime_devices, reverse=True):
+    if "SimRuntime.iOS-" not in runtime:
+        continue
+    for device in runtime_devices[runtime]:
+        if device.get("isAvailable") and device.get("name", "").startswith("iPhone"):
+            print(device["udid"])
+            sys.exit(0)
+')
+if [ -z "$DEVICE_ID" ]; then
   echo "使える iPhone シミュレータがありません"
   exit 1
 fi
-echo "使うシミュレータ: $DEVICE"
+echo "使うシミュレータ: $DEVICE_ID"
 xcodebuild test \
   -project NightCryRescue.xcodeproj \
   -scheme NightCryRescue \
-  -destination "platform=iOS Simulator,name=$DEVICE" \
+  -destination "id=$DEVICE_ID" \
   CODE_SIGNING_ALLOWED=NO
 
 echo "== 4. TestFlight ビルド・アップロード"
