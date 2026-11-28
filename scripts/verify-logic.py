@@ -115,6 +115,12 @@ def product_id() -> tuple[str, str]:
     )
 
 
+def flow_state_names() -> list[str]:
+    text = read(SOURCES / "Models" / "FlowMap.swift")
+    block = text.split("enum FlowNodeState: String, Equatable {", 1)[1].split("}", 1)[0]
+    return re.findall(r"case (\w+)", block)
+
+
 def follow_up_delay() -> float:
     text = read(SOURCES / "Store" / "NotificationScheduler.swift")
     raw = re.search(r"static let followUpDelay: TimeInterval = ([0-9]+) \* ([0-9]+)", text)
@@ -164,6 +170,23 @@ def remaining_text(seconds: float) -> str:
     hours = minutes // 60
     rest = minutes % 60
     return f"{hours}時間" if rest == 0 else f"{hours}時間{rest}分"
+
+
+def flow_states(done: set[int], skipped: set[int], count: int) -> tuple[list[str], int | None]:
+    """FlowMap.progress の写し。項目は番号で扱う。"""
+    states: list[str] = []
+    current: int | None = None
+    for index in range(count):
+        if index in done:
+            states.append("done")
+        elif index in skipped:
+            states.append("skipped")
+        elif current is None:
+            states.append("current")
+            current = index
+        else:
+            states.append("pending")
+    return states, current
 
 
 def normalized_title(raw: str) -> str:
@@ -332,6 +355,31 @@ def check_project() -> None:
     check(pid in storekit, "StoreKit の設定に商品IDがありません")
 
 
+def check_flow_map() -> None:
+    names = flow_state_names()
+    check(names == ["done", "current", "skipped", "pending"], f"フローチャートの状態が違います: {names}")
+
+    cases = [
+        (set(), set(), 3, (["current", "pending", "pending"], 0)),
+        ({0}, set(), 3, (["done", "current", "pending"], 1)),
+        (set(), {0}, 3, (["skipped", "current", "pending"], 1)),
+        ({2}, {0}, 3, (["skipped", "current", "done"], 1)),
+        ({0}, {0}, 3, (["done", "current", "pending"], 1)),
+        ({0, 1}, {2}, 3, (["done", "done", "skipped"], None)),
+        (set(), {0, 1, 2}, 3, (["skipped", "skipped", "skipped"], None)),
+        (set(), set(), 0, ([], None)),
+    ]
+    for done, skipped, count, expected in cases:
+        got = flow_states(done, skipped, count)
+        check(
+            got == expected,
+            f"フローチャートの現在地: done={sorted(done)} skipped={sorted(skipped)} → {got}（期待 {expected}）",
+        )
+
+    session = read(SOURCES / "Models" / "CheckRecord.swift")
+    check("skippedStepIDs" in session, "あとで（いいえ）の記録がありません")
+
+
 def check_numbers() -> None:
     options, fade = off_timer_values()
     check(options == [None, 15, 30, 60], f"オフタイマーの選択肢が違います: {options}")
@@ -411,6 +459,7 @@ def check_tests_exist() -> None:
         "SoundCatalogTests.swift",
         "OffTimerTests.swift",
         "RescueStoreTests.swift",
+        "FlowMapTests.swift",
     ]:
         check(needed in files, f"テストがありません: {needed}")
     text = "\n".join(read(path) for path in TESTS.glob("*.swift"))
@@ -423,6 +472,7 @@ def main() -> int:
     check_sound_files()
     check_icon()
     check_plists()
+    check_flow_map()
     check_project()
     check_numbers()
     check_logic()

@@ -28,11 +28,12 @@ struct RootView: View {
             Theme.background.ignoresSafeArea()
 
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                VStack(spacing: 10) {
+                VStack(spacing: 8) {
                     topBar
                     RescueHeader(now: context.date)
-                    stepList(now: context.date)
-                    Spacer(minLength: 0)
+                    FlowChartView(now: context.date)
+                        .frame(maxHeight: .infinity)
+                    DecisionBar(now: context.date, onFinish: handleReset)
                     BottomActionBar(
                         now: context.date,
                         showSound: $showSound,
@@ -100,27 +101,6 @@ struct RootView: View {
         }
     }
 
-    private func stepList(now: Date) -> some View {
-        ScrollView {
-            VStack(spacing: 8) {
-                ForEach(store.steps) { step in
-                    StepRow(
-                        step: step,
-                        currentAt: store.checkedAt(step),
-                        previousAt: store.previousAt(step),
-                        now: now
-                    ) {
-                        Haptics.tap()
-                        store.toggle(step)
-                    }
-                }
-            }
-            .padding(.vertical, 2)
-        }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize)
-    }
-
     private var banners: some View {
         VStack(spacing: 8) {
             if let toast {
@@ -133,7 +113,7 @@ struct RootView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.bottom, 166)
+        .padding(.bottom, 224)
         .allowsHitTesting(true)
         .transition(.opacity)
     }

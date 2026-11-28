@@ -25,7 +25,7 @@ struct BottomActionBar: View {
                     soundLabel
                 }
                 .buttonStyle(.plain)
-                .frame(maxWidth: .infinity, minHeight: 54)
+                .frame(maxWidth: .infinity, minHeight: 48)
                 .card(raised: engine.isPlaying)
 
                 Button {
@@ -35,7 +35,7 @@ struct BottomActionBar: View {
                     Image(systemName: "list.bullet")
                         .font(.system(size: 16, weight: .regular))
                         .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 54, height: 54)
+                        .frame(width: 48, height: 48)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -46,7 +46,7 @@ struct BottomActionBar: View {
             Button(action: onSOS) {
                 Text("限界・交代SOS")
             }
-            .buttonStyle(SolidButtonStyle(fill: Theme.clayDeep, textColor: Color(hex: 0xEFE3DA)))
+            .buttonStyle(SolidButtonStyle(fill: Theme.clayDeep, textColor: Color(hex: 0xEFE3DA), minHeight: 48))
 
             HStack(spacing: 12) {
                 Button("リセット") {
@@ -69,7 +69,7 @@ struct BottomActionBar: View {
                         .lineLimit(1)
                 }
             }
-            .frame(height: 26)
+            .frame(height: 22)
         }
     }
 
@@ -94,7 +94,7 @@ struct BottomActionBar: View {
             Spacer(minLength: 4)
         }
         .padding(.horizontal, 16)
-        .frame(minHeight: 54)
+        .frame(minHeight: 48)
         .contentShape(Rectangle())
     }
 

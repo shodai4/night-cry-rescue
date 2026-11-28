@@ -97,6 +97,32 @@ struct SolidButtonStyle: ButtonStyle {
     }
 }
 
+/// フローチャートの分岐。はいは灯り、いいえは静かに。
+struct BranchButtonStyle: ButtonStyle {
+    var emphasis: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(emphasis ? Theme.amber : Theme.textSecondary)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(emphasis
+                          ? Theme.amber.opacity(configuration.isPressed ? 0.20 : 0.12)
+                          : Theme.surface.opacity(configuration.isPressed ? 0.72 : 1))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(
+                        emphasis ? Theme.amberDim.opacity(0.9) : Theme.hairline,
+                        lineWidth: emphasis ? 1 : 0.6
+                    )
+            )
+            .scaleEffect(configuration.isPressed ? 0.99 : 1)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
 /// 文字だけの控えめなボタン。
 struct QuietButtonStyle: ButtonStyle {
     var color: Color = Theme.textSecondary

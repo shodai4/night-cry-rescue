@@ -21,12 +21,35 @@ struct RescueSession: Identifiable, Codable, Equatable {
     var startedAt: Date
     var entries: [CheckEntry]
     var endedAt: Date?
+    /// 「いいえ（あとで）」で先に送った項目。やった記録ではないので、entries とは分けて持つ。
+    var skippedStepIDs: [UUID]
 
-    init(id: UUID = UUID(), startedAt: Date, entries: [CheckEntry] = [], endedAt: Date? = nil) {
+    init(
+        id: UUID = UUID(),
+        startedAt: Date,
+        entries: [CheckEntry] = [],
+        endedAt: Date? = nil,
+        skippedStepIDs: [UUID] = []
+    ) {
         self.id = id
         self.startedAt = startedAt
         self.entries = entries
         self.endedAt = endedAt
+        self.skippedStepIDs = skippedStepIDs
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, startedAt, entries, endedAt, skippedStepIDs
+    }
+
+    /// 前の版で保存した記録（skippedStepIDs なし）も、そのまま読めるようにする。
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        startedAt = try container.decode(Date.self, forKey: .startedAt)
+        entries = try container.decode([CheckEntry].self, forKey: .entries)
+        endedAt = try container.decodeIfPresent(Date.self, forKey: .endedAt)
+        skippedStepIDs = try container.decodeIfPresent([UUID].self, forKey: .skippedStepIDs) ?? []
     }
 
     var lastCheckedAt: Date? {
@@ -35,6 +58,14 @@ struct RescueSession: Identifiable, Codable, Equatable {
 
     var checkedStepIDs: Set<UUID> {
         Set(entries.map(\.stepID))
+    }
+
+    var skippedSet: Set<UUID> {
+        Set(skippedStepIDs)
+    }
+
+    func isSkipped(stepID: UUID) -> Bool {
+        skippedStepIDs.contains(stepID)
     }
 
     func checkedAt(stepID: UUID) -> Date? {

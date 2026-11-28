@@ -185,4 +185,85 @@ final class RescueStoreTests: XCTestCase {
         XCTAssertEqual(second.steps.last?.title, "寝かしつけ")
         XCTAssertNil(second.current)
     }
+
+    // MARK: - フローチャート（はい／いいえ）
+
+    func testCurrentStepStartsAtTheTop() {
+        let (store, _) = makeStore()
+        XCTAssertEqual(store.currentStep?.title, "おむつ")
+        XCTAssertEqual(store.flowProgress.currentIndex, 0)
+        XCTAssertEqual(store.flowProgress.states.first, FlowNodeState.current)
+    }
+
+    func testMarkCurrentDoneRecordsAndAdvances() {
+        let (store, _) = makeStore()
+        let diaper = store.steps[0]
+
+        XCTAssertTrue(store.markCurrentDone(at: base))
+        XCTAssertEqual(store.checkedAt(diaper), base)
+        XCTAssertEqual(store.doneCount, 1)
+        XCTAssertEqual(store.currentStep?.title, "ミルク・授乳")
+    }
+
+    func testSkipCurrentStartsSessionAndMovesOn() {
+        let (store, _) = makeStore()
+
+        XCTAssertTrue(store.skipCurrent(at: base))
+        XCTAssertNotNil(store.current)
+        XCTAssertEqual(store.current?.startedAt, base)
+        XCTAssertEqual(store.current?.skippedStepIDs, [DefaultFlow.diaper])
+        XCTAssertEqual(store.currentStep?.title, "ミルク・授乳")
+        XCTAssertEqual(store.doneCount, 0)
+        XCTAssertEqual(store.flowProgress.skippedCount, 1)
+        XCTAssertFalse(store.canUndoReset)
+    }
+
+    func testCheckingASkippedStepClearsTheSkip() {
+        let (store, _) = makeStore()
+        let diaper = store.steps[0]
+        store.skipCurrent(at: base)
+
+        store.toggle(diaper, at: base.addingTimeInterval(10))
+        XCTAssertEqual(store.checkedAt(diaper), base.addingTimeInterval(10))
+        XCTAssertFalse(store.current?.isSkipped(stepID: diaper.id) ?? true)
+        XCTAssertEqual(store.currentStep?.title, "ミルク・授乳")
+    }
+
+    func testSkipsSurviveReload() {
+        let name = "ncr.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+
+        let first = RescueStore(defaults: defaults)
+        first.skipCurrent(at: base)
+
+        let second = RescueStore(defaults: defaults)
+        XCTAssertEqual(second.current?.skippedStepIDs, [DefaultFlow.diaper])
+        XCTAssertEqual(second.currentStep?.title, "ミルク・授乳")
+    }
+
+    func testResetKeepsSkipsAndUndoBringsThemBack() {
+        let (store, _) = makeStore()
+        store.skipCurrent(at: base)
+
+        store.reset(at: base.addingTimeInterval(60))
+        XCTAssertEqual(store.past.first?.skippedStepIDs, [DefaultFlow.diaper])
+        XCTAssertNil(store.current)
+
+        XCTAssertTrue(store.undoReset())
+        XCTAssertEqual(store.current?.skippedStepIDs, [DefaultFlow.diaper])
+        XCTAssertEqual(store.currentStep?.title, "ミルク・授乳")
+    }
+
+    func testEverythingSkippedFinishesTheFlow() {
+        let (store, _) = makeStore()
+        for _ in store.steps {
+            XCTAssertTrue(store.skipCurrent(at: base))
+        }
+
+        XCTAssertNil(store.currentStep)
+        XCTAssertTrue(store.flowProgress.isFinished)
+        XCTAssertEqual(store.flowProgress.skippedCount, store.totalCount)
+        XCTAssertFalse(store.markCurrentDone(at: base))
+        XCTAssertFalse(store.skipCurrent(at: base))
+    }
 }

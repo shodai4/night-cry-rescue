@@ -14,7 +14,7 @@ struct RescueHeader: View {
                     .lineLimit(1)
 
                 Text(durationText)
-                    .font(Theme.number(38, weight: .light))
+                    .font(Theme.number(34, weight: .light))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)

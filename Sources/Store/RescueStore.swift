@@ -58,6 +58,17 @@ final class RescueStore: ObservableObject {
         current?.checkedAt(stepID: step.id)
     }
 
+    /// フローチャートの現在地。記録から導くので、状態を二重に持たない。
+    var flowProgress: FlowProgress {
+        FlowMap.progress(steps: steps, session: current)
+    }
+
+    /// いま進める候補。ぜんぶ すんだら nil。
+    var currentStep: CheckStep? {
+        guard let index = flowProgress.currentIndex, steps.indices.contains(index) else { return nil }
+        return steps[index]
+    }
+
     /// 前の回にチェックした時刻。深夜の「さっき何したっけ」はこれで解く。
     func previousAt(_ step: CheckStep) -> Date? {
         for session in past {
@@ -80,11 +91,43 @@ final class RescueStore: ObservableObject {
             session.entries.remove(at: index)
         } else {
             session.entries.append(CheckEntry(stepID: step.id, title: step.title, at: date))
+            session.skippedStepIDs.removeAll { $0 == step.id }
         }
         current = session
         canUndoReset = false
         undoState = nil
         save()
+    }
+
+    /// 「はい」。いまの候補を すんだことにして、次へ進む。
+    @discardableResult
+    func markCurrentDone(at date: Date = Date()) -> Bool {
+        guard let step = currentStep else { return false }
+        var session = current ?? RescueSession(startedAt: date)
+        session.skippedStepIDs.removeAll { $0 == step.id }
+        if !session.entries.contains(where: { $0.stepID == step.id }) {
+            session.entries.append(CheckEntry(stepID: step.id, title: step.title, at: date))
+        }
+        current = session
+        canUndoReset = false
+        undoState = nil
+        save()
+        return true
+    }
+
+    /// 「いいえ」。まだなので記録はせず、あとで の側へ送って次へ進む。
+    @discardableResult
+    func skipCurrent(at date: Date = Date()) -> Bool {
+        guard let step = currentStep else { return false }
+        var session = current ?? RescueSession(startedAt: date)
+        if !session.skippedStepIDs.contains(step.id) {
+            session.skippedStepIDs.append(step.id)
+        }
+        current = session
+        canUndoReset = false
+        undoState = nil
+        save()
+        return true
     }
 
     /// 次の泣き対応へ。ひと押しで切り替える。
