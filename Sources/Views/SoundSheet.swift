@@ -14,8 +14,8 @@ struct SoundSheet: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    soundList
                     timerSection
+                    soundList
                     volumeSection
                     nowPlayingSection
                     footnote
@@ -49,34 +49,53 @@ struct SoundSheet: View {
     }
 
     private var soundList: some View {
-        VStack(spacing: 8) {
-            ForEach(SoundCatalog.all) { sound in
-                Button {
-                    select(sound)
-                } label: {
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(sound.title)
-                                .font(Theme.text(16, weight: .medium))
-                                .foregroundStyle(isLocked(sound) ? Theme.textSecondary : Theme.textPrimary)
-                                .lineLimit(1)
-                            Text(sound.caption)
-                                .font(Theme.text(11))
-                                .foregroundStyle(Theme.textTertiary)
-                                .lineLimit(1)
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(SoundCategory.allCases) { category in
+                let sounds = SoundCatalog.sounds(in: category)
+                if !sounds.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(category.title)
+                            .font(Theme.text(11, weight: .medium))
+                            .foregroundStyle(Theme.textTertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(sounds) { sound in
+                            soundRow(sound)
                         }
-                        Spacer(minLength: 8)
-                        trailing(sound)
                     }
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 56)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .card(raised: engine.isPlayingSound(sound.id))
-                .accessibilityLabel(isLocked(sound) ? "\(sound.title) Pro" : sound.title)
             }
         }
+    }
+
+    private func soundRow(_ sound: RescueSound) -> some View {
+        Button {
+            select(sound)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: sound.symbol)
+                    .font(.system(size: 14, weight: .regular))
+                    .foregroundStyle(isLocked(sound) ? Theme.textTertiary : Theme.amberDim)
+                    .frame(width: 22)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(sound.title)
+                        .font(Theme.text(16, weight: .medium))
+                        .foregroundStyle(isLocked(sound) ? Theme.textSecondary : Theme.textPrimary)
+                        .lineLimit(1)
+                    Text(sound.caption)
+                        .font(Theme.text(11))
+                        .foregroundStyle(Theme.textTertiary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                trailing(sound)
+            }
+            .padding(.horizontal, 16)
+            .frame(minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .card(raised: engine.isPlayingSound(sound.id))
+        .accessibilityLabel(isLocked(sound) ? "\(sound.title) Pro" : sound.title)
     }
 
     @ViewBuilder
@@ -93,8 +112,8 @@ struct SoundSheet: View {
                     .font(Theme.text(11, weight: .medium))
             }
             .foregroundStyle(Theme.amberDim)
-        } else if store.settings.lastSoundID == sound.id {
-            Text("えらぶ")
+        } else {
+            Text("無料")
                 .font(Theme.text(11))
                 .foregroundStyle(Theme.textTertiary)
         }

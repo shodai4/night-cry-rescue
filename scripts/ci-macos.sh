@@ -4,6 +4,13 @@ set -euo pipefail
 echo "== 1. 計算と同梱物の点検"
 python3 scripts/verify-logic.py
 
+echo "== 1b. 音源の点検（形式・クリッピング・無音・ループの継ぎ目）"
+if python3 -c "import numpy" >/dev/null 2>&1; then
+  python3 scripts/verify_sounds.py
+else
+  echo "（numpy 未導入のため省略。verify-logic が形式・割れ・無音・継ぎ目を点検済み）"
+fi
+
 echo "== 2. XcodeGen"
 if ! command -v xcodegen >/dev/null 2>&1; then
   brew install xcodegen

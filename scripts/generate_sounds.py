@@ -3,7 +3,9 @@
 
 外部から音源を持ち込まず、すべてこのスクリプトで作る。
 出力は Resources/Sounds/*.wav（44.1kHz / 16bit / モノラル）。
-ループの境目が鳴らないよう、末尾と先頭を短くクロスフェードして切り詰める。
+ループの境目が鳴らないよう、先頭を末尾へ短くクロスフェードする（環の継ぎ目が、
+元の音で隣り合っていた2つのサンプルになる）。どの音も最後に 7.8kHz でゆるく
+高いところを落とし、赤ちゃんの耳に刺さらないようにする。
 """
 
 from __future__ import annotations
@@ -56,7 +58,12 @@ def bandpass(x: np.ndarray, low: float, high: float, taps: int = 511) -> np.ndar
 
 
 def loopify(x: np.ndarray, crossfade: float) -> np.ndarray:
-    """末尾を先頭に重ねて、環になったとき継ぎ目が鳴らないようにする。"""
+    """末尾を先頭に重ねて、環になったとき継ぎ目が鳴らないようにする。
+
+    先頭の n サンプルを、末尾の n サンプルへ少しずつ渡す。
+    こうすると、環の継ぎ目（末尾→先頭）は「元の音で隣り合っていた2つ」の
+    つながりになるので、値も傾きも跳ばない。
+    """
     n = int(crossfade * SR)
     if n <= 0 or n * 2 >= len(x):
         return x
@@ -64,8 +71,16 @@ def loopify(x: np.ndarray, crossfade: float) -> np.ndarray:
     tail = x[-n:]
     weight = np.linspace(0.0, 1.0, n, endpoint=False)
     joined = x[:-n].copy()
-    joined[-n:] = tail * (1 - weight) + head * weight
+    joined[:n] = tail * (1 - weight) + head * weight
     return joined
+
+
+def soften(x: np.ndarray, cutoff: float = 7800) -> np.ndarray:
+    """赤ちゃんの耳に刺さらないよう、高いところをゆるく落とす。
+
+    どの音にも同じだけかけるので、音の性格は変えずに「空気の角」だけを丸める。
+    """
+    return lowpass(x, cutoff, taps=255)
 
 
 def normalize(x: np.ndarray, peak: float = 0.86) -> np.ndarray:
@@ -102,7 +117,7 @@ def write_wav(path: Path, x: np.ndarray) -> None:
         f.writeframes(pcm.tobytes())
 
 
-# --- 五つの音 ---------------------------------------------------------------
+# --- 十三の音 ---------------------------------------------------------------
 
 
 def make_white_noise() -> np.ndarray:
@@ -212,12 +227,181 @@ def make_plastic_bag() -> np.ndarray:
             tt = np.arange(length) / SR
             env = np.exp(-tt / r.uniform(0.002, 0.008))
             noise = r.normal(0, 1, length)
-            noise = bandpass(noise, r.uniform(1800, 3200), r.uniform(5000, 9000), taps=63)
+            noise = bandpass(noise, r.uniform(1500, 2700), r.uniform(4200, 7200), taps=63)
             x[start:start + length] += noise * env * r.uniform(0.10, 0.50)
         at += move + gap
 
     x += lowpass(r.normal(0, 1, n), 900) * 0.05
     return x
+
+
+def make_vacuum() -> np.ndarray:
+    """掃除機。低いごう音と、吸い込む風。"""
+    r = rng(61)
+    dur = 10.0
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+
+    rumble = lowpass(r.normal(0, 1, n), 150) * 1.35
+    body = lowpass(r.normal(0, 1, n), 900) * 0.85
+    suction = bandpass(r.normal(0, 1, n), 1600, 5200) * 0.16
+    motor = 0.06 * np.sin(2 * np.pi * 98 * t) + 0.03 * np.sin(2 * np.pi * 196 * t + 0.4)
+    # 回転の、ごく浅いうねり
+    flutter = 1 + 0.05 * np.sin(2 * np.pi * 7.3 * t) + 0.02 * np.sin(2 * np.pi * 12.7 * t + 1.2)
+    x = (rumble + body + suction + motor) * flutter
+    return lowpass(x, 3600)
+
+
+def make_ventilation() -> np.ndarray:
+    """換気扇。細かな風切りが、ずっと同じ調子で続く。"""
+    r = rng(67)
+    dur = 10.0
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+
+    air = bandpass(r.normal(0, 1, n), 180, 3400) * 0.95
+    breath = lowpass(r.normal(0, 1, n), 500) * 0.55
+    hum = 0.035 * np.sin(2 * np.pi * 100 * t) + 0.018 * np.sin(2 * np.pi * 200 * t + 0.9)
+    # 羽根が空気を切る、細かい脈
+    blades = 1 + 0.03 * np.sin(2 * np.pi * 23.5 * t)
+    x = (air + breath + hum) * blades
+    return lowpass(x, 5000)
+
+
+def make_waves() -> np.ndarray:
+    """波の音。寄せては返す、ゆっくりした満ち引き。"""
+    r = rng(71)
+    dur = 15.0
+    period = 5.0  # ちょうど3回ぶん。環にしても満ち引きが途切れない
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+
+    phase = 2 * np.pi * t / period
+    swell = (0.5 + 0.5 * np.cos(phase + np.pi)) ** 1.7
+    foam = swell ** 2.4
+
+    body = lowpass(r.normal(0, 1, n), 1300) * 0.75
+    deep = lowpass(r.normal(0, 1, n), 240) * 0.80
+    hiss = bandpass(r.normal(0, 1, n), 2200, 7000) * 0.55
+    # 寄せる水と、引くときの細かい泡
+    x = (body + deep) * (0.55 + 0.75 * swell) + hiss * (0.12 + 0.85 * foam)
+    pull = 0.03 * np.sin(phase * 2 + 0.6)
+    return x * (1 + pull)
+
+
+def make_stream() -> np.ndarray:
+    """小川。さらさら流れながら、ところどころ泡がはじける。"""
+    r = rng(73)
+    dur = 10.0
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+
+    flow = bandpass(r.normal(0, 1, n), 300, 4600) * 0.75
+    low = lowpass(r.normal(0, 1, n), 700) * 0.55
+    mod = 1 + 0.06 * np.sin(2 * np.pi * 0.23 * t + 0.3) + 0.04 * np.sin(2 * np.pi * 0.61 * t)
+    x = (flow + low) * mod
+
+    # 水の粒。短く、やわらかく弾ける。
+    for _ in range(220):
+        start = int(r.uniform(0.0, dur - 0.10) * SR)
+        length = int(r.uniform(0.015, 0.055) * SR)
+        if start + length >= n:
+            continue
+        freq = r.uniform(420, 1700)
+        tt = np.arange(length) / SR
+        env = (1 - np.exp(-tt / 0.004)) * np.exp(-tt / r.uniform(0.012, 0.035))
+        blip = np.sin(2 * np.pi * freq * tt) * env * r.uniform(0.02, 0.075)
+        x[start:start + length] += blip
+    return lowpass(x, 6000)
+
+
+def make_train() -> np.ndarray:
+    """電車。遠くを走る、低い響きと継ぎ目の音。"""
+    r = rng(79)
+    dur = 12.0
+    period = 1.2  # 10回ぶん。レールの継ぎ目
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+
+    rumble = lowpass(r.normal(0, 1, n), 280) * 1.15
+    air = bandpass(r.normal(0, 1, n), 300, 2300) * 0.55
+    sway = 1 + 0.04 * np.sin(2 * np.pi * 0.45 * t) + 0.02 * np.sin(2 * np.pi * 0.9 * t + 0.8)
+    x = (rumble + air) * sway
+
+    # ガタン、という柔らかい継ぎ目。強くしない。
+    for b in range(int(dur / period)):
+        at = b * period + 0.15
+        start = int(at * SR)
+        length = int(0.28 * SR)
+        if start + length >= n:
+            continue
+        tt = np.arange(length) / SR
+        env = np.exp(-tt / 0.055)
+        knock = (
+            np.sin(2 * np.pi * 62 * tt) * 0.7
+            + np.sin(2 * np.pi * 124 * tt + 0.4) * 0.25
+            + lowpass(r.normal(0, 1, length), 900) * 0.5
+        )
+        x[start:start + length] += knock * env * 0.28
+    return lowpass(x, 3200)
+
+
+def make_car() -> np.ndarray:
+    """車。低いエンジンと、タイヤのこもった走行音。"""
+    r = rng(83)
+    dur = 10.0
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+
+    engine = lowpass(r.normal(0, 1, n), 220) * 1.10
+    hum = 0.05 * np.sin(2 * np.pi * 46 * t) + 0.025 * np.sin(2 * np.pi * 92 * t + 0.7)
+    road = bandpass(r.normal(0, 1, n), 380, 2400) * 0.45
+    sway = 1 + 0.05 * np.sin(2 * np.pi * 0.33 * t + 0.2) + 0.02 * np.sin(2 * np.pi * 0.71 * t)
+    x = (engine + hum + road) * sway
+    return lowpass(x, 4200)
+
+
+def make_bonfire() -> np.ndarray:
+    """焚き火。静かな火のざわめきと、はぜる音。"""
+    r = rng(89)
+    dur = 10.0
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+
+    base = lowpass(r.normal(0, 1, n), 1400) * 0.70
+    deep = lowpass(r.normal(0, 1, n), 220) * 0.55
+    glow = 1 + 0.07 * np.sin(2 * np.pi * 0.21 * t + 0.5)
+    x = (base + deep) * glow
+
+    # はぜる音。短く、角を丸めて。
+    for _ in range(60):
+        start = int(r.uniform(0.1, dur - 0.10) * SR)
+        length = int(r.uniform(0.006, 0.028) * SR)
+        if start + length >= n:
+            continue
+        tt = np.arange(length) / SR
+        env = np.exp(-tt / r.uniform(0.003, 0.011))
+        spark = bandpass(r.normal(0, 1, length), 1100, r.uniform(3500, 6200), taps=63)
+        x[start:start + length] += spark * env * r.uniform(0.05, 0.22)
+    return lowpass(x, 6500)
+
+
+def make_shushing() -> np.ndarray:
+    """シーシー音。ゆっくり寄せて引く「シー」を、静かに重ねる。"""
+    r = rng(97)
+    dur = 9.6
+    period = 2.4  # ちょうど4回ぶん
+    n = int(dur * SR)
+    t = np.arange(n) / SR
+
+    phase = 2 * np.pi * t / period
+    envelope = (0.5 + 0.5 * np.cos(phase + np.pi)) ** 1.3
+
+    breath = bandpass(r.normal(0, 1, n), 550, 5200) * 0.85
+    formant = bandpass(r.normal(0, 1, n), 1400, 4200) * 0.35
+    # 引くときも完全には消さない（無音を作らない）
+    x = (breath + formant) * (0.28 + 0.85 * envelope)
+    return lowpass(x, 6200)
 
 
 SOUNDS = [
@@ -226,6 +410,14 @@ SOUNDS = [
     ("dryer", make_dryer, 0.9, 0.135),
     ("heartbeat", make_heartbeat, 0.04, 0.120),
     ("plastic_bag", make_plastic_bag, 0.9, 0.085),
+    ("vacuum", make_vacuum, 0.9, 0.115),
+    ("ventilation", make_ventilation, 0.9, 0.115),
+    ("waves", make_waves, 1.2, 0.110),
+    ("stream", make_stream, 0.9, 0.110),
+    ("train", make_train, 1.2, 0.115),
+    ("car", make_car, 0.9, 0.115),
+    ("bonfire", make_bonfire, 0.9, 0.100),
+    ("shushing", make_shushing, 1.2, 0.110),
 ]
 
 
@@ -233,6 +425,7 @@ def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     for name, build, crossfade, target in SOUNDS:
         x = build()
+        x = soften(x)
         x = loopify(x, crossfade)
         x = remove_dc(x)
         x = normalize(x)

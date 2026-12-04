@@ -6,7 +6,7 @@ struct PaywallSheet: View {
     @EnvironmentObject private var pro: ProStore
 
     private let benefits: [(String, String)] = [
-        ("ドライヤー・心音・ビニール袋", "夜に効く音を、すべて使えます"),
+        ("掃除機・換気扇・波の音ほか", "夜に効く音を、すべて使えます"),
         ("並びの入れかえ", "この家の順に、朝でも直せます"),
         ("項目の追加", "4つまで、自分の言葉で足せます"),
     ]
@@ -50,7 +50,7 @@ struct PaywallSheet: View {
                         }
                     }
 
-                    Text("無料のままでも、おむつ・ミルク・ホワイトノイズ・雨音・交代SOSは使えます。")
+                    Text("無料のままでも、ホワイトノイズ・雨音・ドライヤー・心音と、おむつ・ミルク・交代SOSは使えます。")
                         .font(Theme.text(12))
                         .foregroundStyle(Theme.textTertiary)
                         .lineSpacing(3)

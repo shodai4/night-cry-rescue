@@ -48,9 +48,12 @@ if problems:
 print("Info.plist OK（バックグラウンド音声・ダーク固定・暗号化なし）")
 PY
 test -s Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
-for name in white_noise rain dryer heartbeat plastic_bag; do
-  test -s "Resources/Sounds/${name}.wav" || { echo "音源がありません: ${name}.wav"; exit 1; }
-done
+echo "== 音源（形式・クリッピング・無音・ループの継ぎ目）"
+if python3 -c "import numpy" >/dev/null 2>&1; then
+  python3 scripts/verify_sounds.py
+else
+  echo "（numpy 未導入のため省略。verify-logic が形式・割れ・無音・継ぎ目を点検済み）"
+fi
 
 echo "== Install App Store Connect API key"
 KEY_DIR="$HOME/.appstoreconnect/private_keys"

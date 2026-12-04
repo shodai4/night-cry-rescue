@@ -89,6 +89,12 @@ def free_ids() -> set[str]:
     return set(re.findall(r"\.(\w+)", block))
 
 
+def sound_symbols() -> list[str]:
+    text = read(SOURCES / "Models" / "SoundCatalog.swift")
+    block = text.split("static let all: [RescueSound] = [", 1)[1].split("\n    ]", 1)[0]
+    return re.findall(r'symbol: "([^"]*)"', block)
+
+
 def off_timer_values() -> tuple[list[int | None], float]:
     text = read(SOURCES / "Models" / "OffTimer.swift")
     raw = re.search(r"static let options: \[Int\?\] = \[([^\]]+)\]", text).group(1)
@@ -242,14 +248,33 @@ def check_flow() -> None:
 
 def check_sounds() -> None:
     items = sounds()
-    check(len(items) == 5, f"サウンドが5つではありません: {len(items)}")
-    check([item["id"] for item in items] == ["whiteNoise", "rain", "dryer", "heartbeat", "plasticBag"], "サウンドの並びが違います")
+    check(len(items) == 13, f"サウンドが13つではありません: {len(items)}")
+    check(
+        [item["id"] for item in items]
+        == [
+            "whiteNoise", "rain", "plasticBag",
+            "dryer", "vacuum", "ventilation",
+            "waves", "stream",
+            "train", "car", "bonfire",
+            "heartbeat", "shushing",
+        ],
+        "サウンドの並びが違います",
+    )
 
     free = free_ids()
-    check(free == {"whiteNoise", "rain"}, f"無料のサウンドが違います: {free}")
+    check(free == {"whiteNoise", "rain", "dryer", "heartbeat"}, f"無料のサウンドが違います: {free}")
+    check(len([item for item in items if item["isPro"]]) == 9, "Proのサウンドが9つではありません")
     for item in items:
         check(item["isPro"] == (item["id"] not in free), f"無料/Proの印が食い違っています: {item['id']}")
         check(0 < item["gain"] <= 2, f"音量の調整値が範囲外です: {item['id']}")
+        check(1 <= len(item["title"]) <= 8, f"名前が長すぎます: {item['title']}")
+        check(1 <= len(item["caption"]) <= 8, f"説明が長すぎます: {item['caption']}")
+
+    symbols = sound_symbols()
+    check(len(symbols) == len(items), f"アイコンがすべての音にありません: {len(symbols)}")
+    check(len(set(symbols)) == len(symbols), f"同じアイコンが二つあります: {symbols}")
+    for symbol in symbols:
+        check(symbol and " " not in symbol, f"SF Symbols の名前が不自然です: {symbol!r}")
 
     raw = sound_raw_values()
     for item in items:
@@ -282,6 +307,19 @@ def check_sound_files() -> None:
         peak = max(abs(value) for value in samples) / 32768
         check(peak <= 0.99, f"音が割れています: {path.name}")
         check(peak >= 0.2, f"音が小さすぎます: {path.name}")
+        clipped = sum(1 for value in samples if abs(value) >= 32767)
+        check(clipped == 0, f"音が上限に張りついています: {path.name}（{clipped}サンプル）")
+
+        # 環の継ぎ目（末尾→先頭）の段差が、ふだんの隣り合う差より大きくないか
+        diffs = sorted(
+            abs(samples[i + 1] - samples[i]) for i in range(min(4000, len(samples) - 1))
+        )
+        typical = diffs[len(diffs) // 2] / 32768
+        step = abs(samples[0] - samples[-1]) / 32768
+        check(
+            step <= max(4 * typical, 0.01),
+            f"ループの継ぎ目に段差があります: {path.name}（段差 {step:.4f} / ふだん {typical:.4f}）",
+        )
 
         window = int(0.05 * rate)
         head = sum(value * value for value in samples[:window]) / window
